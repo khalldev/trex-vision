@@ -43,6 +43,8 @@ LINE_WIDTH = 200
 ANDROID_STUDIO = Path("/Applications/Android Studio.app/Contents/MacOS/studio")
 XCODE_SUFFIXES = {".swift", ".m", ".h"}
 REQUIRED_TOOLS = ("rex", "git", "fzf", "rg", "bat", "delta")
+# "ansi" draws previews with the terminal's own 16 colors, so they follow the Rex theme.
+SYNTAX_THEME = os.environ.get("BAT_THEME") or "ansi"
 KEYS_HELP = "enter: edit   ctrl-o: Xcode/Android Studio   ctrl-/: preview   esc: close"
 
 
@@ -360,10 +362,12 @@ def preview_change(target: str) -> None:
         if path.parent.is_dir() else ""
     if diff:
         subprocess.run(["delta", "--paging=never", f"--width={os.environ.get('FZF_PREVIEW_COLUMNS', '100')}",
+                        f"--syntax-theme={SYNTAX_THEME}",
                         "--file-style=omit", "--line-numbers", "--hunk-header-style=line-number syntax",
                         "--hunk-header-decoration-style=blue box"], input=diff, text=True)
     elif path.is_file():
-        subprocess.run(["bat", "--color=always", "--style=numbers,changes", "--paging=never", str(path)])
+        subprocess.run(["bat", "--color=always", f"--theme={SYNTAX_THEME}", "--style=numbers,changes",
+                        "--paging=never", str(path)])
     else:
         print("(deleted)")
 
@@ -590,7 +594,8 @@ def pick_find(block: str) -> None:
                       f"{shlex.quote(str(root))} {{q}} || true",
             "--bind", "ctrl-/:change-preview-window(down,75%|hidden|right,50%)",
             "--preview", "if [ -d {1} ]; then ls -1p {1} | head -200; "
-                         "elif [ -n {1} ]; then bat --color=always --style=numbers --highlight-line {2} {1}; fi",
+                         f"elif [ -n {{1}} ]; then bat --color=always --theme={shlex.quote(SYNTAX_THEME)} "
+                         "--style=numbers --highlight-line {2} {1}; fi",
             "--preview-window", "right,50%,+{2}+3/3,~3",
         ], cwd=root, with_nth="3")
         if not picked:
@@ -635,9 +640,11 @@ def _fzf(rows: Optional[List[str]], args: List[str], cwd: Optional[Path] = None,
 COLON_LINE_EDITORS = {"hx", "helix", "micro", "subl", "zed"}
 
 
-def editor_command(path: Path, line: Optional[int], env=os.environ, home: Path = Path.home()) -> List[str]:
-    """The command that edits `path` at `line`: $TREX_EDITOR, $VISUAL, $EDITOR, else vim."""
-    command = shlex.split(env.get("TREX_EDITOR") or env.get("VISUAL") or env.get("EDITOR") or "vim")
+def editor_command(path: Path, line: Optional[int], env=os.environ, home: Path = Path.home(),
+                   which=shutil.which) -> List[str]:
+    """The command that edits `path` at `line`: $TREX_EDITOR, $VISUAL, $EDITOR, else nvim, else vim."""
+    default = "nvim" if which("nvim") else "vim"
+    command = shlex.split(env.get("TREX_EDITOR") or env.get("VISUAL") or env.get("EDITOR") or default)
     name = Path(command[0]).name
     if name == "vim" and not (home / ".vimrc").exists() and not (home / ".vim" / "vimrc").exists():
         command += ["-c", "syntax on", "-c", "set number"]

@@ -226,12 +226,16 @@ class SearchRowsTests(unittest.TestCase):
 class EditorTests(unittest.TestCase):
     path = Path("/w/app/Cart.kt")
 
-    def command(self, env, has_vimrc=False, line=12, path=None):
+    def command(self, env, has_vimrc=False, line=12, path=None, installed=()):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             if has_vimrc:
                 (home / ".vimrc").write_text("set number\n")
-            return tv.editor_command(path or self.path, line, env, home)
+            which = lambda name: f"/bin/{name}" if name in installed else None
+            return tv.editor_command(path or self.path, line, env, home, which)
+
+    def test_default_is_nvim_when_installed(self):
+        self.assertEqual(self.command({}, installed=("nvim",)), ["nvim", "+12", str(self.path)])
 
     def test_default_vim_turns_on_syntax_without_vimrc(self):
         self.assertEqual(self.command({}), ["vim", "-c", "syntax on", "-c", "set number", "+12", str(self.path)])

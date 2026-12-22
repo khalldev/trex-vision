@@ -31,6 +31,10 @@ class ShortDirTests(unittest.TestCase):
     def test_shortens_deep_paths_keeping_source_set(self):
         self.assertEqual(tv.short_dir("app/src/debug/res/xml"), "app/src/debug/…/xml")
 
+    def test_keeps_source_set_of_nested_modules(self):
+        self.assertEqual(tv.short_dir("core/Common/src/main/kotlin/com/shop/cart"), "core/Common/src/main/…/cart")
+        self.assertEqual(tv.short_dir("core/Common/src/test/kotlin/com/shop/cart"), "core/Common/src/test/…/cart")
+
     def test_empty_dir(self):
         self.assertEqual(tv.short_dir(""), "")
 
@@ -157,25 +161,56 @@ class SearchRowsTests(unittest.TestCase):
             "submatches": [{"start": start, "end": end}],
         }}
 
-    def test_groups_names_and_content_by_project_in_workspace(self):
-        names = ["shop-android/app/cart/CartScreen.kt"]
-        matches = [
-            self.match("shop-android/app/cart/CartScreen.kt", 7, "  fun cart() {}\n", 6, 10),
-            self.match("shop-ios/Cart.swift", 3, "let cart = 1\n", 4, 8),
-        ]
-        rows = [r.split("\t") for r in tv.search_rows(names, matches, workspace=True, root_name="w")]
-        self.assertEqual([r[:2] for r in rows], [
-            ["", ""], ["shop-android/app/cart/CartScreen.kt", "1"],
-            ["shop-android/app/cart/CartScreen.kt", "7"],
-            ["", ""], ["shop-ios/Cart.swift", "3"],
-        ])
-        self.assertIn("shop-android · 1 name · 1 match in 1 file", strip_ansi(rows[0][2]))
-        self.assertIn("(name)", strip_ansi(rows[1][2]))
-        self.assertIn("CartScreen.kt:7  fun cart() {}", strip_ansi(rows[2][2]))
+    def make_workspace(self, tmp):
+        root = Path(tmp)
+        for repo in ("shop-android", "shop-ios"):
+            (root / repo / ".git").mkdir(parents=True)
+        return root
 
-    def test_single_repo_uses_root_name(self):
-        rows = tv.search_rows([], [self.match("app/A.kt", 1, "x\n", 0, 1)], workspace=False, root_name="shop")
-        self.assertIn("shop · 1 match in 1 file", strip_ansi(rows[0].split("\t")[2]))
+    def test_groups_folders_names_and_content_by_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.make_workspace(tmp)
+            files = ["shop-android/app/cart/CartScreen.kt", "shop-android/app/cart/Prices.kt",
+                     "shop-ios/Shop/Checkout.swift"]
+            matches = [
+                self.match("shop-ios/Shop/Checkout.swift", 3, "let cart = 1\n", 4, 8),
+                self.match("shop-android/app/cart/Prices.kt", 7, "  fun cart() {}\n", 6, 10),
+            ]
+            rows = [r.split("\t") for r in tv.search_rows(root, files, matches, "cart")]
+        self.assertEqual([r[:2] for r in rows], [
+            ["", ""],
+            ["shop-android/app/cart", "0"],
+            ["shop-android/app/cart/CartScreen.kt", "1"],
+            ["shop-android/app/cart/Prices.kt", "7"],
+            ["", ""],
+            ["shop-ios/Shop/Checkout.swift", "3"],
+        ])
+        header = strip_ansi(rows[0][2])
+        self.assertIn("shop-android", header)
+        self.assertIn("1 folder · 1 name · 1 match in 1 file", header)
+        self.assertIn("cart/  app  (folder · 2 files)", strip_ansi(rows[1][2]))
+        self.assertIn("(name)", strip_ansi(rows[2][2]))
+        self.assertIn("Prices.kt:7  fun cart() {}", strip_ansi(rows[3][2]))
+
+    def test_files_outside_repositories_group_under_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows = tv.search_rows(root, [], [self.match("notes/a.md", 1, "x\n", 0, 1)], "x")
+        self.assertIn(root.name + " · 1 match in 1 file", strip_ansi(rows[0].split("\t")[2]))
+
+    def test_browse_lists_files_grouped_by_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.make_workspace(tmp)
+            rows = [r.split("\t") for r in tv.browse_rows(root, ["shop-ios/A.swift", "shop-android/app/B.kt"])]
+        self.assertEqual([r[0] for r in rows], ["", "shop-android/app/B.kt", "", "shop-ios/A.swift"])
+        header = strip_ansi(rows[0][2])
+        self.assertTrue(header.startswith("▍shop-android · "))
+        self.assertTrue(header.endswith(" · 1 file"))
+
+    def test_name_matching_is_smart_case(self):
+        self.assertTrue(tv.query_matcher("cart")("CartScreen.kt"))
+        self.assertFalse(tv.query_matcher("Cart")("cartScreen.kt"))
+        self.assertTrue(tv.query_matcher("cart(")("cart(.kt"))
 
     def test_highlights_match_and_trims_long_lines(self):
         text = "a" * 500 + "needle" + "b" * 500

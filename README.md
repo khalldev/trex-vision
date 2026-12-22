@@ -39,7 +39,8 @@ Files Claude changed through shell commands (`sed`, heredocs) are not in the tra
 
 ```
 Find > cart
-▍shop-android · 2 names · 14 matches in 5 files
+▍shop-android · 1 folder · 2 names · 14 matches in 5 files
+▎ cart/  app/src/main/…/shop  (folder · 6 files)
 ▎ CartViewModel.kt  app/src/main/…/cart  (name)
 ▎ CartScreen.kt  app/src/main/…/cart  (name)
 ▎ CartViewModel.kt:42  fun checkout(cart: Cart) {  app/src/main/…/cart
@@ -47,9 +48,10 @@ Find > cart
 ▎ CartView.swift  Shop/Sources/…/Cart  (name)
 ```
 
-- Searches as you type, with ripgrep smart case and `.gitignore` respected.
-- Matches file and folder names first, marked `(name)`, then file content. Typing a folder name lists the files in that folder.
-- Searches the workspace or repository of the newest file Claude edited in the pane, so a session working in a worktree searches that worktree. Otherwise it searches the pane's directory. Results are grouped by repository.
+- Lists the project's files, grouped by repository, as soon as it opens. Typing starts a search, with ripgrep smart case and `.gitignore` respected.
+- Matches folder names first, then file names `(name)`, then file content. `Enter` on a folder opens it in Finder; the preview lists its files.
+- Hidden folders such as `.worktree` are searched too. `.git` and `.claude` are skipped, and `.gitignore` rules apply.
+- Searches the workspace or repository of the newest file Claude edited in the pane, so a session working in a worktree searches that worktree. Otherwise it searches the pane's directory. Results are grouped by repository, so a search from a folder holding many repositories stays readable.
 - The preview highlights the matching line with bat.
 - `Enter` opens the file at the line: Android Studio for Gradle projects, Xcode (`xed`) for `.swift`, `.m` and `.h` files, `open` for anything else.
 

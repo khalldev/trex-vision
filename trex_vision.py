@@ -38,6 +38,7 @@ PALETTE = ["36", "35", "33", "34", "32", "91"]
 WORKSPACE_REPOS = range(2, 7)
 MAX_NAME_MATCHES = 100
 MAX_CONTENT_MATCHES = 2000
+MAX_BROWSE_FILES = 5000
 LINE_WIDTH = 200
 ANDROID_STUDIO = Path("/Applications/Android Studio.app/Contents/MacOS/studio")
 XCODE_SUFFIXES = {".swift", ".m", ".h"}
@@ -64,8 +65,10 @@ def color(name: str) -> str:
 
 
 def short_dir(path: str) -> str:
+    """Shortens a folder path, keeping the source set after `src` (main, test, debug)."""
     segs = path.split("/") if path else []
-    return "/".join(segs[:3] + ["…", segs[-1]]) if len(segs) > 4 else path
+    keep = segs.index("src") + 2 if "src" in segs[:4] else 3
+    return "/".join(segs[:keep] + ["…", segs[-1]]) if len(segs) > keep + 1 else path
 
 
 def split_name(path: str) -> Tuple[str, str]:
@@ -410,56 +413,117 @@ def highlight(text: str, spans: List[Tuple[int, int]]) -> str:
     return ("…" if start else "") + "".join(out) + ("…" if len(stripped) > end else "")
 
 
-def search_rows(names: List[str], matches: List[dict], workspace: bool, root_name: str) -> List[str]:
-    """fzf rows "PATH<TAB>LINE<TAB>DISPLAY", grouped by project, name matches first."""
-    groups: Dict[str, Dict[str, list]] = {}
+def query_matcher(query: str):
+    """Smart-case regex like ripgrep: case-insensitive unless the query has an uppercase letter."""
+    flags = 0 if any(c.isupper() for c in query) else re.IGNORECASE
+    try:
+        return re.compile(query, flags).search
+    except re.error:
+        return re.compile(re.escape(query), flags).search
 
-    def project(path: str) -> Tuple[str, str]:
-        if workspace and "/" in path:
-            head, _, rest = path.partition("/")
-            return head, rest
-        return root_name, path
 
-    for path in names:
-        proj, rel = project(path)
-        name, folder = split_name(rel)
-        groups.setdefault(proj, {"names": [], "hits": []})["names"].append(
-            f"{path}\t1\t{paint(color(proj), '▎')} {paint('1;36', name)}  {paint('2', folder + '  (name)')}")
-    for match in matches:
+def _repo_dir(root: Path, rel: str, cache: Dict[str, Optional[Path]]) -> Optional[Path]:
+    """The repository under `root` holding the relative path `rel`, found by its .git entry."""
+    folder = rel.rpartition("/")[0]
+    if folder not in cache:
+        here = root / folder if folder else root
+        if (here / ".git").exists():
+            cache[folder] = here
+        elif folder:
+            cache[folder] = _repo_dir(root, folder, cache)
+        else:
+            cache[folder] = None
+    return cache[folder]
+
+
+def search_rows(root: Path, files: List[str], matches: List[dict], query: str) -> List[str]:
+    """fzf rows "PATH<TAB>LINE<TAB>DISPLAY" grouped by repository: folders, file names, then content."""
+    found = query_matcher(query)
+    cache: Dict[str, Optional[Path]] = {}
+    groups: Dict[Path, Dict[str, list]] = {}
+
+    def group(rel: str, is_dir: bool = False) -> Tuple[Dict[str, list], str, str]:
+        key = _repo_dir(root, rel + "/." if is_dir else rel, cache) or root
+        prefix = "" if key == root else str(key.relative_to(root)) + "/"
+        inner = rel[len(prefix):] if rel.startswith(prefix) else rel
+        return groups.setdefault(key, {"folders": [], "names": [], "hits": []}), inner, key.name
+
+    folder_files: Dict[str, int] = {}
+    for path in files:
+        parts = path.split("/")[:-1]
+        for i in range(len(parts)):
+            folder = "/".join(parts[:i + 1])
+            folder_files[folder] = folder_files.get(folder, 0) + 1
+    folders = [f for f in sorted(folder_files) if found(f.rpartition("/")[2])][:MAX_NAME_MATCHES]
+    for folder in folders:
+        bucket, rel, proj = group(folder, is_dir=True)
+        name, parent = split_name(rel)
+        bucket["folders"].append(
+            f"{folder}\t0\t{paint(color(proj), '▎')} {paint('1;34', name + '/')}  "
+            f"{paint('2', (parent + '  ' if parent else '') + '(folder · ' + plural(folder_files[folder], 'file') + ')')}")
+    for path in [p for p in sorted(files) if found(p.rpartition("/")[2])][:MAX_NAME_MATCHES]:
+        bucket, rel, proj = group(path)
+        name, parent = split_name(rel)
+        bucket["names"].append(
+            f"{path}\t1\t{paint(color(proj), '▎')} {paint('1;36', name)}  {paint('2', parent + '  (name)')}")
+    for match in sorted(matches, key=lambda m: (m["data"]["path"]["text"], m["data"]["line_number"])):
         data = match["data"]
         path, line = data["path"]["text"], data["line_number"]
-        proj, rel = project(path)
-        name, folder = split_name(rel)
+        bucket, rel, proj = group(path)
+        name, parent = split_name(rel)
         text = highlight(data["lines"]["text"], [(m["start"], m["end"]) for m in data["submatches"]])
-        groups.setdefault(proj, {"names": [], "hits": []})["hits"].append((path, (
+        bucket["hits"].append((path, (
             f"{path}\t{line}\t{paint(color(proj), '▎')} {paint('36', name)}{paint('2', f':{line}')}  "
-            f"{text}  {paint('2', folder)}")))
+            f"{text}  {paint('2', parent)}")))
     rows = []
-    for proj, group in groups.items():
-        files = len({p for p, _ in group["hits"]})
-        summary = ""
-        if group["names"]:
-            summary += " · " + plural(len(group["names"]), "name")
-        if group["hits"]:
-            summary += f" · {plural(len(group['hits']), 'match', 'es')} in {plural(files, 'file')}"
-        rows.append(f"\t\t{paint('1;' + color(proj), '▍' + proj)}{paint('2', summary)}")
-        rows += group["names"] + [row for _, row in group["hits"]]
+    for key in sorted(groups, key=lambda k: str(k)):
+        bucket = groups[key]
+        context = repo_context(key) if (key / ".git").exists() else ""
+        summary = f" · {context}" if context else ""
+        if bucket["folders"]:
+            summary += " · " + plural(len(bucket["folders"]), "folder")
+        if bucket["names"]:
+            summary += " · " + plural(len(bucket["names"]), "name")
+        if bucket["hits"]:
+            hit_files = len({p for p, _ in bucket["hits"]})
+            summary += f" · {plural(len(bucket['hits']), 'match', 'es')} in {plural(hit_files, 'file')}"
+        rows.append(f"\t\t{paint('1;' + color(key.name), '▍' + key.name)}{paint('2', summary)}")
+        rows += bucket["folders"] + bucket["names"] + [row for _, row in bucket["hits"]]
     return rows
 
 
-def _rg_names(root: Path, query: str) -> List[str]:
-    files = run("rg", "--files", "--sort", "path", cwd=root)
-    try:
-        done = subprocess.run(["rg", "--smart-case", "--color=never", "--", query],
-                              input=files, capture_output=True, text=True)
-    except FileNotFoundError:
-        return []
-    return done.stdout.splitlines()[:MAX_NAME_MATCHES]
+def browse_rows(root: Path, files: List[str]) -> List[str]:
+    """Rows shown before anything is typed: the files under `root`, grouped by repository."""
+    cache: Dict[str, Optional[Path]] = {}
+    groups: Dict[Path, List[str]] = {}
+    for path in sorted(files)[:MAX_BROWSE_FILES]:
+        key = _repo_dir(root, path, cache) or root
+        prefix = "" if key == root else str(key.relative_to(root)) + "/"
+        name, parent = split_name(path[len(prefix):])
+        groups.setdefault(key, []).append(
+            f"{path}\t1\t{paint(color(key.name), '▎')} {name}  {paint('2', parent)}")
+    rows = []
+    for key in sorted(groups, key=str):
+        context = repo_context(key) if (key / ".git").exists() else ""
+        summary = (f" · {context}" if context else "") + " · " + plural(len(groups[key]), "file")
+        rows.append(f"\t\t{paint('1;' + color(key.name), '▍' + key.name)}{paint('2', summary)}")
+        rows += groups[key]
+    if len(files) > MAX_BROWSE_FILES:
+        rows.append(f"\t\t{paint('2', f'… {len(files) - MAX_BROWSE_FILES} more files, type to search')}")
+    return rows
+
+
+# Hidden folders such as .worktree are searched; .git and nested Claude worktrees are not.
+RG_SCOPE = ["--hidden", "--glob", "!.git", "--glob", "!.claude"]
+
+
+def _rg_files(root: Path) -> List[str]:
+    return run("rg", "--files", *RG_SCOPE, cwd=root).splitlines()
 
 
 def _rg_matches(root: Path, query: str) -> List[dict]:
     try:
-        proc = subprocess.Popen(["rg", "--json", "--smart-case", "--sort", "path", "--", query],
+        proc = subprocess.Popen(["rg", "--json", "--smart-case", *RG_SCOPE, "--", query],
                                 cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, text=True, errors="replace")
     except FileNotFoundError:
@@ -480,11 +544,14 @@ def _rg_matches(root: Path, query: str) -> List[dict]:
 
 
 def print_search_rows(root: Path, query: str) -> None:
-    if not query:
-        return
-    workspace = not (root / ".git").exists()
-    rows = search_rows(_rg_names(root, query), _rg_matches(root, query), workspace, root.name)
-    sys.stdout.write("".join(r + "\n" for r in rows))
+    files = _rg_files(root)
+    rows = search_rows(root, files, _rg_matches(root, query), query) if query else browse_rows(root, files)
+    try:
+        sys.stdout.write("".join(r + "\n" for r in rows))
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # fzf dropped this reload because the query changed again.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
 def pick_find(block: str) -> None:
@@ -494,17 +561,21 @@ def pick_find(block: str) -> None:
     home = str(Path.home())
     picked = _fzf(None, [
         "--disabled", "--prompt", "Find > ",
-        "--header", f"{str(root).replace(home, '~', 1)}   matches names and content   enter: open   ctrl-/: preview",
-        "--bind", f"change:reload:sleep 0.15; {PYTHON} {shlex.quote(str(SELF))} search-rows "
+        "--header", f"{str(root).replace(home, '~', 1)}   folders, names and content   enter: open   ctrl-/: preview",
+        "--bind", f"start,change:reload:sleep 0.15; {PYTHON} {shlex.quote(str(SELF))} search-rows "
                   f"{shlex.quote(str(root))} {{q}} || true",
         "--bind", "ctrl-/:change-preview-window(down,75%|hidden|right,50%)",
-        "--preview", "[ -n {1} ] && bat --color=always --style=numbers --highlight-line {2} {1}",
+        "--preview", "if [ -d {1} ]; then ls -1p {1} | head -200; "
+                     "elif [ -n {1} ]; then bat --color=always --style=numbers --highlight-line {2} {1}; fi",
         "--preview-window", "right,50%,+{2}+3/3,~3",
     ], cwd=root, with_nth="3")
     for row in picked[:1]:
         path, line = row.split("\t")[:2]
-        if path:
-            open_file(root / path, int(line or 1))
+        target = root / path
+        if path and target.is_dir():
+            run("open", str(target))
+        elif path:
+            open_file(target, max(int(line or 1), 1))
 
 
 # Shared

@@ -43,6 +43,7 @@ LINE_WIDTH = 200
 ANDROID_STUDIO = Path("/Applications/Android Studio.app/Contents/MacOS/studio")
 XCODE_SUFFIXES = {".swift", ".m", ".h"}
 REQUIRED_TOOLS = ("rex", "git", "fzf", "rg", "bat", "delta")
+KEYS_HELP = "enter: edit   ctrl-o: Xcode/Android Studio   ctrl-/: preview   esc: close"
 
 
 def run(*args: str, cwd: Optional[Path] = None) -> str:
@@ -374,21 +375,32 @@ def first_changed_line(path: Path) -> int:
 
 
 def pick_changes(block: str) -> None:
+    """Loops: Enter edits the picked files in the terminal editor, then the list comes back refreshed."""
     session = pane_session(block)
-    rows = change_rows(session_repos(session), session.edits)
-    if not rows:
-        return fail("No changed files found for this pane.")
-    picked = _fzf(rows, [
-        "-m", "--prompt", "Changes > ",
-        "--header", "● Claude  M modified  + new  D deleted  ✓ committed   ctrl-/: preview size",
-        "--preview", f"{PYTHON} {shlex.quote(str(SELF))} preview-change {{1}}",
-        "--preview-window", "right,60%",
-        "--bind", "ctrl-/:change-preview-window(down,75%|hidden|right,60%)",
-    ])
-    for row in picked:
-        path = Path(row.split("\t")[0])
-        if path.exists():
-            open_file(path, first_changed_line(path))
+    query = ""
+    while True:
+        rows = change_rows(session_repos(session), session.edits)
+        if not rows:
+            return fail("No changed files found for this pane.")
+        picked = _fzf(rows, [
+            "-m", "--prompt", "Changes > ", "--query", query,
+            "--header", f"● Claude  M modified  + new  D deleted  ✓ committed\n{KEYS_HELP}   tab: select",
+            "--preview", f"{PYTHON} {shlex.quote(str(SELF))} preview-change {{1}}",
+            "--preview-window", "right,60%",
+            "--bind", "ctrl-/:change-preview-window(down,75%|hidden|right,60%)",
+        ])
+        if not picked:
+            return
+        query = picked.query
+        paths = [Path(r.split("\t")[0]) for r in picked.rows]
+        paths = [p for p in paths if p.exists()]
+        for path in paths:
+            if picked.key == "ctrl-o":
+                open_in_ide(path, first_changed_line(path))
+            else:
+                edit(path, first_changed_line(path))
+        if picked.key == "ctrl-o" and paths:
+            return
 
 
 # Find in files picker
@@ -420,6 +432,15 @@ def query_matcher(query: str):
         return re.compile(query, flags).search
     except re.error:
         return re.compile(re.escape(query), flags).search
+
+
+def _is_regex(query: str) -> bool:
+    """Whether `query` is a valid pattern; otherwise it is searched as plain text, as typed."""
+    try:
+        re.compile(query)
+    except re.error:
+        return False
+    return True
 
 
 def _repo_dir(root: Path, rel: str, cache: Dict[str, Optional[Path]]) -> Optional[Path]:
@@ -523,7 +544,8 @@ def _rg_files(root: Path) -> List[str]:
 
 def _rg_matches(root: Path, query: str) -> List[dict]:
     try:
-        proc = subprocess.Popen(["rg", "--json", "--smart-case", *RG_SCOPE, "--", query],
+        literal = ["--fixed-strings"] if not _is_regex(query) else []
+        proc = subprocess.Popen(["rg", "--json", "--smart-case", *literal, *RG_SCOPE, "--", query],
                                 cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, text=True, errors="replace")
     except FileNotFoundError:
@@ -559,37 +581,84 @@ def pick_find(block: str) -> None:
     if not root or not root.is_dir():
         return fail("No folder found for this pane.")
     home = str(Path.home())
-    picked = _fzf(None, [
-        "--disabled", "--prompt", "Find > ",
-        "--header", f"{str(root).replace(home, '~', 1)}   folders, names and content   enter: open   ctrl-/: preview",
-        "--bind", f"start,change:reload:sleep 0.15; {PYTHON} {shlex.quote(str(SELF))} search-rows "
-                  f"{shlex.quote(str(root))} {{q}} || true",
-        "--bind", "ctrl-/:change-preview-window(down,75%|hidden|right,50%)",
-        "--preview", "if [ -d {1} ]; then ls -1p {1} | head -200; "
-                     "elif [ -n {1} ]; then bat --color=always --style=numbers --highlight-line {2} {1}; fi",
-        "--preview-window", "right,50%,+{2}+3/3,~3",
-    ], cwd=root, with_nth="3")
-    for row in picked[:1]:
-        path, line = row.split("\t")[:2]
+    query = ""
+    while True:
+        picked = _fzf(None, [
+            "--disabled", "--prompt", "Find > ", "--query", query,
+            "--header", f"{str(root).replace(home, '~', 1)}   folders, names and content\n{KEYS_HELP}",
+            "--bind", f"start,change:reload:sleep 0.15; {PYTHON} {shlex.quote(str(SELF))} search-rows "
+                      f"{shlex.quote(str(root))} {{q}} || true",
+            "--bind", "ctrl-/:change-preview-window(down,75%|hidden|right,50%)",
+            "--preview", "if [ -d {1} ]; then ls -1p {1} | head -200; "
+                         "elif [ -n {1} ]; then bat --color=always --style=numbers --highlight-line {2} {1}; fi",
+            "--preview-window", "right,50%,+{2}+3/3,~3",
+        ], cwd=root, with_nth="3")
+        if not picked:
+            return
+        query = picked.query
+        path, line = (picked.rows[0].split("\t")[:2] + [""])[:2] if picked.rows else ("", "")
+        if not path:
+            continue
         target = root / path
-        if path and target.is_dir():
-            run("open", str(target))
-        elif path:
-            open_file(target, max(int(line or 1), 1))
+        if picked.key == "ctrl-o":
+            if target.is_dir():
+                run("open", str(target))
+            else:
+                open_in_ide(target, max(int(line or 1), 1))
+            return
+        edit(target, None if target.is_dir() else max(int(line or 1), 1))
 
 
 # Shared
 
-def _fzf(rows: Optional[List[str]], args: List[str], cwd: Optional[Path] = None, with_nth: str = "2") -> List[str]:
-    """Runs fzf over `rows` (none: rows come from a reload binding) and returns the picked rows."""
-    command = ["fzf", "--ansi", "--layout=reverse", "--delimiter", "\t", "--with-nth", with_nth] + args
+@dataclass
+class Picked:
+    query: str
+    key: str  # "" for enter, else the --expect key pressed
+    rows: List[str]
+
+
+def _fzf(rows: Optional[List[str]], args: List[str], cwd: Optional[Path] = None,
+         with_nth: str = "2") -> Optional[Picked]:
+    """Runs fzf over `rows` (none: rows come from a reload binding). None when closed with Esc."""
+    command = ["fzf", "--ansi", "--layout=reverse", "--delimiter", "\t", "--with-nth", with_nth,
+               "--print-query", "--expect", "ctrl-o"] + args
     done = subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE, text=True,
                           input="".join(r + "\n" for r in rows) if rows is not None else None,
                           stdin=None if rows is not None else subprocess.DEVNULL)
-    return [r for r in done.stdout.splitlines() if r]
+    if done.returncode not in (0, 1):
+        return None
+    lines = done.stdout.split("\n")
+    return Picked(lines[0], lines[1] if len(lines) > 1 else "", [r for r in lines[2:] if r])
 
 
-def open_file(path: Path, line: int) -> None:
+COLON_LINE_EDITORS = {"hx", "helix", "micro", "subl", "zed"}
+
+
+def editor_command(path: Path, line: Optional[int], env=os.environ, home: Path = Path.home()) -> List[str]:
+    """The command that edits `path` at `line`: $TREX_EDITOR, $VISUAL, $EDITOR, else vim."""
+    command = shlex.split(env.get("TREX_EDITOR") or env.get("VISUAL") or env.get("EDITOR") or "vim")
+    name = Path(command[0]).name
+    if name == "vim" and not (home / ".vimrc").exists() and not (home / ".vim" / "vimrc").exists():
+        command += ["-c", "syntax on", "-c", "set number"]
+    if line is None:
+        return command + [str(path)]
+    if name in COLON_LINE_EDITORS:
+        return command + [f"{path}:{line}"]
+    if name == "code":
+        return command + ["-g", f"{path}:{line}"]
+    return command + [f"+{line}", str(path)]
+
+
+def edit(path: Path, line: Optional[int]) -> None:
+    """Edits in this terminal and waits, so the picker comes back when the editor quits."""
+    try:
+        subprocess.run(editor_command(path, line))
+    except FileNotFoundError as error:
+        fail(f"Editor not found: {error.filename}. Set TREX_EDITOR.")
+
+
+def open_in_ide(path: Path, line: int) -> None:
     """Opens at the line: Xcode for Apple sources, Android Studio for Gradle projects, else `open`."""
     repo = repo_of(path)
     if path.suffix in XCODE_SUFFIXES:

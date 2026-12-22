@@ -27,7 +27,7 @@ Both open in a floating pane over the current tab and close when you pick a file
 - Status: `M` modified, `+` new, `D` deleted, `✓` committed since Claude edited it.
 - `+N -N` counts lines changed against `HEAD`.
 - The preview shows the diff with syntax highlighting (delta), or the whole file (bat) when there is no diff. `ctrl-/` moves the preview below the list or hides it.
-- `Tab` selects several files. `Enter` opens them with `open`.
+- `Tab` selects several files. See [Opening files](#opening-files) for `Enter` and `ctrl-o`.
 
 How it finds the session: Rex records the Claude Code session id of each pane (for `claude --resume`). The picker reads that session's transcript in `~/.claude/projects/`, including subagents, and collects the paths of `Edit`, `Write`, `MultiEdit` and `NotebookEdit` calls. It then runs `git status` in every repository those files live in, worktrees included.
 
@@ -53,7 +53,23 @@ Find > cart
 - Hidden folders such as `.worktree` are searched too. `.git` and `.claude` are skipped, and `.gitignore` rules apply.
 - Searches the workspace or repository of the newest file Claude edited in the pane, so a session working in a worktree searches that worktree. Otherwise it searches the pane's directory. Results are grouped by repository, so a search from a folder holding many repositories stays readable.
 - The preview highlights the matching line with bat.
-- `Enter` opens the file at the line: Android Studio for Gradle projects, Xcode (`xed`) for `.swift`, `.m` and `.h` files, `open` for anything else.
+- See [Opening files](#opening-files) for `Enter` and `ctrl-o`.
+
+## Opening files
+
+| Key | Action |
+|---|---|
+| `Enter` | Edit in your terminal editor inside the popup, at the matching or first changed line. Quit the editor to return to the list, with your query kept. On a folder, the editor opens its file browser. |
+| `ctrl-o` | Open in an IDE and close the popup: Xcode (`xed`) for `.swift`, `.m` and `.h` files, Android Studio for Gradle projects, `open` for anything else. A folder opens in Finder. |
+| `Esc` | Close the popup. |
+
+The editor is `$TREX_EDITOR`, else `$VISUAL`, else `$EDITOR`, else `vim`. Without a `~/.vimrc`, vim starts with `syntax on` and `set number`. To use Neovim:
+
+```sh
+export TREX_EDITOR=nvim   # in ~/.zshrc, then restart Rex
+```
+
+`vim`, `nvim`, `nano` and `emacs` get `+LINE FILE`; `hx`, `micro`, `subl` and `zed` get `FILE:LINE`; `code` gets `-g FILE:LINE`.
 
 ## Requirements
 

@@ -212,11 +212,44 @@ class SearchRowsTests(unittest.TestCase):
         self.assertFalse(tv.query_matcher("Cart")("cartScreen.kt"))
         self.assertTrue(tv.query_matcher("cart(")("cart(.kt"))
 
+    def test_invalid_pattern_is_plain_text(self):
+        self.assertTrue(tv._is_regex("fun .*cart"))
+        self.assertFalse(tv._is_regex("def edit("))
+
     def test_highlights_match_and_trims_long_lines(self):
         text = "a" * 500 + "needle" + "b" * 500
         shown = tv.highlight(text, [(500, 506)])
         self.assertIn(ESC + "[1;33mneedle" + ESC + "[0m", shown)
         self.assertLess(len(strip_ansi(shown)), 250)
+
+
+class EditorTests(unittest.TestCase):
+    path = Path("/w/app/Cart.kt")
+
+    def command(self, env, has_vimrc=False, line=12, path=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            if has_vimrc:
+                (home / ".vimrc").write_text("set number\n")
+            return tv.editor_command(path or self.path, line, env, home)
+
+    def test_default_vim_turns_on_syntax_without_vimrc(self):
+        self.assertEqual(self.command({}), ["vim", "-c", "syntax on", "-c", "set number", "+12", str(self.path)])
+
+    def test_vim_keeps_user_vimrc(self):
+        self.assertEqual(self.command({}, has_vimrc=True), ["vim", "+12", str(self.path)])
+
+    def test_editor_preference_order(self):
+        self.assertEqual(self.command({"EDITOR": "nvim"})[0], "nvim")
+        self.assertEqual(self.command({"EDITOR": "nvim", "VISUAL": "vi"})[0], "vi")
+        self.assertEqual(self.command({"VISUAL": "vi", "TREX_EDITOR": "nano"})[0], "nano")
+
+    def test_line_syntax_per_editor(self):
+        self.assertEqual(self.command({"TREX_EDITOR": "hx"}), ["hx", f"{self.path}:12"])
+        self.assertEqual(self.command({"TREX_EDITOR": "code --wait"}), ["code", "--wait", "-g", f"{self.path}:12"])
+
+    def test_folder_opens_without_line(self):
+        self.assertEqual(self.command({"EDITOR": "nvim"}, line=None, path=Path("/w/app")), ["nvim", "/w/app"])
 
 
 if __name__ == "__main__":

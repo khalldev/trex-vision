@@ -1,5 +1,7 @@
 # trex-vision
 
+[![test](https://github.com/khalldev/trex-vision/actions/workflows/test.yml/badge.svg)](https://github.com/khalldev/trex-vision/actions/workflows/test.yml)
+
 Two fzf pickers for the [Rex](https://www.superlogical.com/rex/) terminal, built for working with Claude Code.
 
 | Key | Picker | What it shows |
@@ -7,7 +9,9 @@ Two fzf pickers for the [Rex](https://www.superlogical.com/rex/) terminal, built
 | `Cmd+P` | Changed Files | Files the Claude Code session in the focused pane edited, plus uncommitted files in those repositories |
 | `Cmd+Shift+F` | Find in Files | Live ripgrep search in the repository the focused pane works in |
 
-Both open in a floating pane over the current tab and close when you pick a file or press `Esc`.
+Both open in a floating pane over the current tab. `Esc` closes them.
+
+![Changed Files, then Find in Files, each opening a file in Neovim](demo/demo.gif)
 
 ## Changed Files (`Cmd+P`)
 
@@ -63,11 +67,13 @@ Find > cart
 | `ctrl-o` | Open in an IDE and close the popup: Xcode (`xed`) for `.swift`, `.m` and `.h` files, Android Studio for Gradle projects, `open` for anything else. A folder opens in Finder. |
 | `Esc` | Close the popup. |
 
-The editor is `$TREX_EDITOR`, else `$VISUAL`, else `$EDITOR`, else `vim`. Without a `~/.vimrc`, vim starts with `syntax on` and `set number`. To use Neovim:
+The editor is `$TREX_EDITOR`, else `$VISUAL`, else `$EDITOR`, else `nvim` when it is installed, else `vim`. Without a `~/.vimrc`, vim starts with `syntax on` and `set number`. To pick another editor:
 
 ```sh
-export TREX_EDITOR=nvim   # in ~/.zshrc, then restart Rex
+export TREX_EDITOR=hx   # in ~/.zshrc, then restart Rex
 ```
+
+For an IDE-like terminal editor, Neovim with [LazyVim](https://www.lazyvim.org) works well: syntax highlighting, LSP, file explorer and fuzzy search with no setup beyond its starter config.
 
 `vim`, `nvim`, `nano` and `emacs` get `+LINE FILE`; `hx`, `micro`, `subl` and `zed` get `FILE:LINE`; `code` gets `-g FILE:LINE`.
 
@@ -136,6 +142,12 @@ python3 trex_vision.py search-rows DIR QUERY # rows Cmd+Shift+F would show
 ```
 
 Rex pane ids come from `rex block ls`. After editing, `rex config reload` picks up changes to `init.lua`; the Python file is read on every run.
+
+The demo GIF is recorded with [VHS](https://github.com/charmbracelet/vhs) in a fictional workspace that `demo/setup.sh` builds, so no real project shows up in it:
+
+```sh
+vhs demo/demo.tape   # writes demo/demo.gif
+```
 
 ## License
 

@@ -1,0 +1,22 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        include:
+          # macOS system Python, the one Rex users run the pickers with.
+          - os: macos-latest
+            python: /usr/bin/python3
+          - os: ubuntu-latest
+            python: python3
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: ${{ matrix.python }} --version
+      - run: ${{ matrix.python }} -m unittest -v
+      - run: bash -n install.sh demo/setup.sh

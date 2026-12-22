@@ -12,15 +12,21 @@ Both open in a floating pane over the current tab and close when you pick a file
 ## Changed Files (`Cmd+P`)
 
 ```
-● + CartRepositoryTest.kt        +69        app/src/test/…/cart
-● M CartViewModel.kt             +5    -1  app/src/main/…/cart
-  M strings.xml                   +4        app/src/main/…/values
+▍shop-android · cart-redesign · 3 files  +78 -1
+▎ ● + CartRepositoryTest.kt        +69        app/src/test/…/cart
+▎ ● M CartViewModel.kt             +5    -1  app/src/main/…/cart
+▎   M strings.xml                   +4        app/src/main/…/values
+▍shop-ios · cart-redesign · 1 file  +12 -3
+▎   M CartView.swift               +12   -3  Shop/Sources/…/Cart
 ```
+
+- Files are grouped by repository. The group header names the repository, the worktree or workspace folder it sits in, and its totals. Select a header to preview `git diff --stat` for that repository.
+- A folder that holds 2 to 6 repositories counts as a workspace, such as a worktree folder with one checkout per platform. Every repository in the workspace is listed, not only the ones Claude edited.
 
 - `●` marks a file Claude edited. Claude's edits come first, newest at the top, then the other uncommitted files.
 - Status: `M` modified, `+` new, `D` deleted, `✓` committed since Claude edited it.
 - `+N -N` counts lines changed against `HEAD`.
-- The preview shows the diff with syntax highlighting (delta), or the whole file (bat) when there is no diff.
+- The preview shows the diff with syntax highlighting (delta), or the whole file (bat) when there is no diff. `ctrl-/` moves the preview below the list or hides it.
 - `Tab` selects several files. `Enter` opens them with `open`.
 
 How it finds the session: Rex records the Claude Code session id of each pane (for `claude --resume`). The picker reads that session's transcript in `~/.claude/projects/`, including subagents, and collects the paths of `Edit`, `Write`, `MultiEdit` and `NotebookEdit` calls. It then runs `git status` in every repository those files live in, worktrees included.
@@ -32,13 +38,18 @@ Files Claude changed through shell commands (`sed`, heredocs) are not in the tra
 ## Find in Files (`Cmd+Shift+F`)
 
 ```
-Find > checkout
-▌ CartViewModel.kt:42  fun checkout(items: List<Item>) {  app/src/main/…/cart
-▌ CartScreen.kt:118  onClick = { viewModel.checkout(state.items) },  app/src/main/…/cart
+Find > cart
+▍shop-android · 2 names · 14 matches in 5 files
+▎ CartViewModel.kt  app/src/main/…/cart  (name)
+▎ CartScreen.kt  app/src/main/…/cart  (name)
+▎ CartViewModel.kt:42  fun checkout(cart: Cart) {  app/src/main/…/cart
+▍shop-ios · 1 name · 6 matches in 2 files
+▎ CartView.swift  Shop/Sources/…/Cart  (name)
 ```
 
 - Searches as you type, with ripgrep smart case and `.gitignore` respected.
-- Searches the repository of the newest file Claude edited in the pane, so a session working in a worktree searches that worktree. Otherwise it searches the pane's directory.
+- Matches file and folder names first, marked `(name)`, then file content. Typing a folder name lists the files in that folder.
+- Searches the workspace or repository of the newest file Claude edited in the pane, so a session working in a worktree searches that worktree. Otherwise it searches the pane's directory. Results are grouped by repository.
 - The preview highlights the matching line with bat.
 - `Enter` opens the file at the line: Android Studio for Gradle projects, Xcode (`xed`) for `.swift`, `.m` and `.h` files, `open` for anything else.
 

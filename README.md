@@ -56,10 +56,10 @@ Find > cart
 ## Requirements
 
 - macOS and [Rex](https://www.superlogical.com/rex/)
-- `jq`, `git`, `fzf`, `ripgrep`, `bat`, `git-delta`
+- `python3` 3.9 or later (ships with the Xcode Command Line Tools), `git`, `fzf`, `ripgrep`, `bat`, `git-delta`
 
 ```sh
-brew install jq fzf ripgrep bat git-delta
+brew install fzf ripgrep bat git-delta
 ```
 
 Homebrew may upgrade shared libraries while installing these. Run `brew install --dry-run <formula>` first if you depend on a pinned tool such as `node`.
@@ -80,11 +80,11 @@ Paste this prompt into Claude Code, Codex or another coding agent running on you
 ```text
 Install trex-vision (https://github.com/khalldev/trex-vision), a set of fzf pickers for the Rex terminal.
 
-1. Check which of these tools are missing: rex, jq, git, fzf, rg, bat, delta.
+1. Check which of these tools are missing: rex, python3, git, fzf, rg, bat, delta.
    Check each one with `sh -c 'command -v TOOL'`, because an agent's shell can define
    `rg` as a function. Rex itself must already be installed; if `rex` is missing, stop and tell me.
 2. For any missing tool other than rex, run `brew install --dry-run` for its formula first
-   (fzf, ripgrep, bat, git-delta, jq). If the dry run upgrades packages I already have,
+   (fzf, ripgrep, bat, git-delta). If the dry run upgrades packages I already have,
    show me the list and ask before installing.
 3. Clone the repository to ~/projects/trex-vision, unless it is already there.
 4. Read install.sh, then run it.
@@ -106,6 +106,18 @@ rex.bind("cmd+e", "changed_files")
 ```
 
 Shortcuts set in the Rex app itself take priority over `init.lua`. If a key does nothing, check the app's shortcuts.
+
+## Development
+
+The pickers are one Python file, `trex_vision.py`, with no dependencies beyond the standard library. fzf draws the UI; ripgrep, git, bat and delta do the searching and rendering.
+
+```sh
+python3 -m unittest -v                       # tests
+python3 trex_vision.py changes-rows BLOCK    # rows Cmd+P would show for a Rex pane
+python3 trex_vision.py search-rows DIR QUERY # rows Cmd+Shift+F would show
+```
+
+Rex pane ids come from `rex block ls`. After editing, `rex config reload` picks up changes to `init.lua`; the Python file is read on every run.
 
 ## License
 

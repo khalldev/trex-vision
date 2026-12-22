@@ -9,12 +9,13 @@ target="$config_dir/trex-vision"
 init="$config_dir/init.lua"
 
 missing=""
-for tool in rex jq git fzf rg bat delta; do
+for tool in rex python3 git fzf rg bat delta; do
   command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
 done
 if [ -n "$missing" ]; then
   echo "Missing tools:$missing"
-  echo "Install them with Homebrew, for example: brew install fzf ripgrep bat git-delta jq"
+  echo "Install them with Homebrew, for example: brew install fzf ripgrep bat git-delta"
+  echo "python3 ships with the Xcode Command Line Tools: xcode-select --install"
   exit 1
 fi
 
